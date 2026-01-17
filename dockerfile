@@ -1,14 +1,12 @@
 FROM node:20
 
-
 WORKDIR /app
 
+# Install nodemon globally (simple for learning)
+RUN npm i -g nodemon
 
-COPY package*.json .
+# Enable polling for Windows bind-mounts (file change detection)
+ENV CHOKIDAR_USEPOLLING=true
 
-RUN npm ci --only=production
-
-COPY  index.js .
-
-
-CMD [ "node","index.js" ]
+# Default command
+CMD ["nodemon", "--legacy-watch", "index.js"]
