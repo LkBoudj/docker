@@ -1,132 +1,191 @@
 ````md
-# Simple Node.js CLI with Docker (Learning Basics)
+# Docker Basics Course (Node CLI + Postgres + Compose)
 
-This repo is a **minimal Node.js CLI app** that reads text from the terminal and prints it back.
-The goal is to learn the **core Docker commands** (build/run/interactive/shell).
-
----
-
-## Project files
-
-### `index.js`
-Reads input from the terminal, prints.
-
-### `Dockerfile`
-Builds a Node image and runs the CLI app inside a container.
+This repo is a **beginner Docker learning project**:
+- Run a **Node.js CLI** inside Docker (interactive terminal).
+- Use **bind mount** for live editing.
+- Use **nodemon polling** for Windows file-change detection.
+- Use **Docker Compose** to run multiple services: `app` + `postgres`.
+- Persist DB data with a **named volume**.
+- Add **healthcheck** and start `app` only when `db` is healthy.
 
 ---
 
-## Requirements
-- Docker installed
-- (Optional) Node.js on your machine is NOT required to run the app, only Docker.
+## 1) Dockerfile (Node CLI)
 
----
-
-## Dockerfile (example)
+Example Dockerfile (dev-friendly with nodemon + polling):
 ```dockerfile
 FROM node:20
+
 WORKDIR /app
-COPY index.js .
-CMD ["node", "index.js"]
+
+RUN npm i -g nodemon
+ENV CHOKIDAR_USEPOLLING=true
+
+CMD ["nodemon", "--legacy-watch", "index.js"]
 ````
 
----
-
-## Build the image
+### Build image
 
 ```bash
-docker build -t myapp .
+docker build -t myapp:01 .
 ```
 
-**What it does:**
+* `-t myapp:01` tags the image.
+* `.` is the build context (current folder).
 
-* Builds a Docker **image** from the `Dockerfile`
-* `-t myapp` names the image `myapp`
-* `.` means “use current folder as build context”
-
----
-
-## Run the container (console output only)
+### Run container (interactive)
 
 ```bash
-docker run --rm myapp
+docker run --rm -it myapp:01
 ```
 
-**What it does:**
-
-* Runs a **container** from image `myapp`
-* `--rm` deletes the container automatically after it stops
-
-> If your app needs keyboard input, use `-it` (next section).
+* `--rm` removes container after stop
+* `-it` enables interactive terminal (stdin + tty)
 
 ---
 
-## Run interactive (keyboard input)
+## 2) Bind Mount (live code without rebuild)
 
-```bash
-docker run --rm -it myapp
+Run using your local folder mounted into `/app`:
+
+```powershell
+docker run --rm -it -v "$((Get-Location).Path):/app" myapp:01
 ```
 
-**What it does:**
+Why polling?
 
-* `-i` keeps STDIN open (allows typing)
-* `-t` allocates a terminal (TTY) for better terminal experience
+* On Windows, file events from bind mounts may not be detected.
+* `CHOKIDAR_USEPOLLING=true` + `--legacy-watch` fixes that for nodemon.
 
 ---
 
-## Open a shell inside the container
+## 3) Docker Compose (app + postgres)
+
+Example `docker-compose.yml`:
+
+```yaml
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d appdb"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    image: myapp:compose
+    volumes:
+      - .:/app
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+    command: ["nodemon", "--legacy-watch", "index.js"]
+    tty: true
+    stdin_open: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+```
+
+### Run compose (detached)
 
 ```bash
-docker run --rm -it myapp sh
+docker compose up -d
 ```
 
-Inside the container you can run:
+### Check status (healthy/unhealthy)
 
-```sh
-ls
-pwd
-node index.js
+```bash
+docker compose ps
 ```
 
-### Exit the container shell
+### Logs
 
-* Type:
-
-```sh
-exit
+```bash
+docker compose logs -f
+docker compose logs -f db
 ```
 
-* Or press: **Ctrl + D**
+### Stop and remove containers (keep volumes)
+
+```bash
+docker compose down
+```
+
+### Stop and remove containers + volumes (DELETE DB data)
+
+```bash
+docker compose down -v
+```
 
 ---
 
-## Useful Docker commands
+## 4) Test Postgres inside the container
 
-List images:
+Open psql:
 
 ```bash
-docker images
+docker compose exec db psql -U postgres -d appdb
 ```
 
-List running containers:
+Inside psql:
 
-```bash
-docker ps
+```sql
+SELECT 1;
+\q
 ```
 
-List all containers (including stopped):
+Persistence test:
 
 ```bash
-docker ps -a
+docker compose exec db psql -U postgres -d appdb
+```
+
+```sql
+CREATE TABLE test (id int);
+INSERT INTO test VALUES (1);
+SELECT * FROM test;
+\q
+```
+
+Restart services:
+
+```bash
+docker compose down
+docker compose up -d
+```
+
+Verify data still exists:
+
+```bash
+docker compose exec db psql -U postgres -d appdb -c "SELECT * FROM test;"
 ```
 
 ---
 
-## Notes
+## Key Concepts Learned
 
-* Because this is a **CLI app** (not a web server), we **do not** use `-p` (port mapping).
-* If you later build a web server (Express), then you will use `-p HOST:CONTAINER`.
+* Image vs Container
+* `docker build` / `docker run`
+* `-it` interactive containers
+* Bind mounts: `-v host_path:/container_path`
+* Named volumes for DB persistence
+* Docker Compose multi-service setup
+* Healthchecks + `depends_on` with `service_healthy`
 
 ```
+
+إذا تحب، الخطوة الجاية في الدورة (04) تكون: **Networks + Ports + Inspect** (مثل `docker network ls`, `inspect`, وربط app بقاعدة البيانات عبر `db:5432`).
 ::contentReference[oaicite:0]{index=0}
 ```
